@@ -12,11 +12,24 @@ Finds mentions of a brand on YouTube, X, Reddit, Hacker News and the rest of the
 Each source workflow (`convex/sources.ts`):
 
 1. **Search**: Firecrawl finds up to 100 results containing the exact word (e.g. `"convex"`), limited to that site.
-2. **Skip known URLs**: results already saved for the brand, accepted or rejected, aren't checked again.
+2. **Skip known pages**: results already saved for the brand, accepted or rejected, aren't checked again. Pages are matched by their canonical URL (see Duplicates below).
 3. **Classify**: Jev (`typesafe/jev-1.14`) decides for each result whether it's about what you described in `about` (e.g. Convex the database, not convex optimization), with a confidence from 0 to 1.
 4. **Save**: every verdict goes into the `mentions` table with `status` (`accepted` or `rejected`), `source` and `confidence`. Rejected ones are kept so later scans skip them instead of paying Jev again. Results Jev failed on aren't saved, so the next scan tries them again.
 
 If one source fails, the others still run, and the scan reports `null` for that source.
+
+### Duplicates
+
+Search often returns several links to one page, and links that change on every search. To save each page once:
+
+- **Google redirect links** (`google.com/url?q=...`, `google.com/goto?url=...`) are followed to the page they point to before anything else. Ones that can't be resolved are dropped.
+- **Canonical URL**: every result gets a `canonicalUrl` (`convex/lib/urls.ts`) that is the same for every link to one page. It drops the scheme, `www.`, `m.` and similar prefixes, trailing slashes, and tracking and signature parameters (`utm_*`, `srsltid`, `fbclid`, `si`, `x-amz-*`, ...). It also maps `twitter.com` to `x.com` and `youtu.be/ID` to `youtube.com/watch?v=ID`, and keeps only the post ID of Reddit links. A scan sends Jev only pages whose canonical URL isn't saved yet.
+
+When you change `canonicalUrl()`, run the backfill so saved rows match the new rules. It only sets `url` and `canonicalUrl` on rows that need it, and deletes nothing:
+
+```bash
+npx convex run backfill:canonicalUrls
+```
 
 ## Setup
 
@@ -66,10 +79,10 @@ npx convex run mentions:list '{"brand": "convex", "status": "rejected"}'
 
 `convex/crons.ts` runs two jobs, both searching the past day (`"since": "day"`):
 
-- **Every hour (paused):** a full scan for `convex` on all sources. Paused until web results are deduplicated by their canonical URL: they come back as Google redirect links that change on every search.
+- **Every hour (paused):** a full scan for `convex` on all sources. Turned off while duplicate results were fixed. To turn it on, uncomment it in `convex/crons.ts` and push.
 - **Every 6 hours:** X on its own, through `mentions:scanSource`.
 
-Each run skips URLs already saved and sends only new results to Jev. Firecrawl bills for every result it returns, so each run costs credits even when nothing is new. Change the brand, `about` or schedules there; to stop a job, remove it and push.
+Each run skips pages already saved and sends only new results to Jev. Firecrawl bills for every result it returns, so each run costs credits even when nothing is new. Change the brand, `about` or schedules there; to stop a job, remove it and push.
 
 To scan one source by hand:
 
@@ -79,7 +92,7 @@ npx convex run mentions:scanSource '{"source": "x", "brand": "convex", "about": 
 
 ## Using Firecrawl and the AI Gateway elsewhere
 
-- **`internal.firecrawl.search`**: search action for any workflow or action. Takes `query`, `limit` (1-100 per source), `sources`, `tbs`, and `includeDomains` or `excludeDomains`. Returns `{ web, news }`.
+- **`internal.firecrawl.search`**: search action for any workflow or action. Takes `query`, `limit` (1-100 per source), `sources`, `tbs`, and `includeDomains` or `excludeDomains`. Returns `{ web, news }`, with Google redirect links resolved.
 - **`firecrawl()`** from `convex/lib/firecrawl.ts`: the full Firecrawl SDK client (search, scrape, crawl, ...) for Node actions (`"use node"` files). Call it inside the handler.
 - **`aiGateway(path, body)`** from `convex/lib/aiGateway.ts`: POSTs to any AI Gateway endpoint from any action, e.g. `/v1/chat/completions` or `/alpha/decisions`.
 
@@ -90,7 +103,9 @@ Firecrawl search has no pagination. If a source returns exactly `limit` results 
 - `convex/mentions.ts`: the `scan` and `scanSource` mutations, the parent workflow, `save`, and `status` / `list` queries
 - `convex/sources.ts`: one workflow per source (edit the configs at the top to change a source) and the Jev `classify` action
 - `convex/crons.ts`: the scheduled scans
-- `convex/firecrawl.ts`: the reusable `search` action
+- `convex/firecrawl.ts`: the reusable `search` action, and the Google redirect resolver
+- `convex/lib/urls.ts`: `canonicalUrl()`, used to dedupe results
+- `convex/backfill.ts`: sets canonical URLs on saved rows
 - `convex/lib/firecrawl.ts`: the Firecrawl client (`firecrawl` JS SDK), for Node actions
 - `convex/lib/aiGateway.ts`: the AI Gateway helper
 - `convex/schema.ts`: the `mentions` table

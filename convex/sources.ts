@@ -2,6 +2,7 @@ import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
 import { AiGatewayError, aiGateway } from "./lib/aiGateway";
+import { canonicalUrl } from "./lib/urls";
 import {
   type SourceResult,
   vScanArgs,
@@ -23,6 +24,7 @@ const TBS = { day: "qdr:d", week: "qdr:w", month: "qdr:m" } as const;
 
 const vHit = v.object({
   url: v.string(),
+  canonicalUrl: v.string(),
   title: v.string(),
   snippet: v.string(),
   publishedAt: v.optional(v.string()),
@@ -69,6 +71,17 @@ const WEB: SourceConfig = {
   sources: ["web", "news"],
 };
 
+// True if the URL is on one of the domains or a subdomain of one.
+function isExcluded(url: string, domains: string[] = []): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return domains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+
 export const youtube = sourceWorkflow(YOUTUBE);
 export const x = sourceWorkflow(X);
 export const reddit = sourceWorkflow(REDDIT);
@@ -92,30 +105,32 @@ function sourceWorkflow(source: SourceConfig) {
         },
         { retry: true },
       );
+      // One hit per page: links that differ only in tracking parameters,
+      // "www." and the like share a canonical URL. News first, for its date.
       const hits = new Map<string, Hit>();
+      const add = (hit: Omit<Hit, "canonicalUrl">) => {
+        // Resolved Google links can point to the sites that have their own
+        // workflows; leave those to them.
+        if (isExcluded(hit.url, source.excludeDomains)) return;
+        const key = canonicalUrl(hit.url);
+        if (!hits.has(key)) hits.set(key, { ...hit, canonicalUrl: key });
+      };
       for (const n of results.news) {
-        hits.set(n.url, {
-          url: n.url,
-          title: n.title,
-          snippet: n.snippet,
-          publishedAt: n.date,
-        });
+        add({ url: n.url, title: n.title, snippet: n.snippet, publishedAt: n.date });
       }
       for (const w of results.web) {
-        if (!hits.has(w.url)) {
-          hits.set(w.url, { url: w.url, title: w.title, snippet: w.description });
-        }
+        add({ url: w.url, title: w.title, snippet: w.description });
       }
 
-      // 2. Skip URLs already saved, so Jev doesn't check them again.
+      // 2. Skip pages already saved, so Jev doesn't check them again.
       const unseen = new Set(
         await step.runQuery(
           internal.mentions.unseenUrls,
-          { brand, urls: [...hits.keys()] },
+          { brand, canonicalUrls: [...hits.keys()] },
           { inline: true },
         ),
       );
-      const fresh = [...hits.values()].filter((hit) => unseen.has(hit.url));
+      const fresh = [...hits.values()].filter((hit) => unseen.has(hit.canonicalUrl));
 
       // 3. Ask Jev whether each one is really about the brand.
       const verdicts = await step.runAction(

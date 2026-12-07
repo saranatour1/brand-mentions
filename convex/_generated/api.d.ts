@@ -8,10 +8,12 @@
  * @module
  */
 
+import type * as backfill from "../backfill.js";
 import type * as crons from "../crons.js";
 import type * as firecrawl from "../firecrawl.js";
 import type * as lib_aiGateway from "../lib/aiGateway.js";
 import type * as lib_firecrawl from "../lib/firecrawl.js";
+import type * as lib_urls from "../lib/urls.js";
 import type * as mentions from "../mentions.js";
 import type * as sources from "../sources.js";
 
@@ -22,10 +24,12 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  backfill: typeof backfill;
   crons: typeof crons;
   firecrawl: typeof firecrawl;
   "lib/aiGateway": typeof lib_aiGateway;
   "lib/firecrawl": typeof lib_firecrawl;
+  "lib/urls": typeof lib_urls;
   mentions: typeof mentions;
   sources: typeof sources;
 }>;
