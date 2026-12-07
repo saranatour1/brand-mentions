@@ -6,7 +6,7 @@ import {
 import { ConvexError, type Infer, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
-import { vMention, vStatus } from "./schema";
+import { vMention, vSourceName, vStatus } from "./schema";
 
 export const workflow = new WorkflowManager(components.workflow);
 
@@ -48,6 +48,26 @@ export const scan = internalMutation({
     const about = args.about.trim();
     if (!brand || !about) throw new ConvexError("brand and about are required");
     return await workflow.start(ctx, internal.mentions.scanWorkflow, {
+      brand,
+      about,
+      since: args.since,
+    });
+  },
+});
+
+/**
+ * Scan one source on its own, e.g. from a cron. Returns the workflow ID.
+ *
+ *   npx convex run mentions:scanSource '{"source": "x", "brand": "convex", "about": "Convex, the backend and database platform at convex.dev"}'
+ */
+export const scanSource = internalMutation({
+  args: { source: vSourceName, ...vScanArgs },
+  returns: vWorkflowId,
+  handler: async (ctx, { source, ...args }): Promise<WorkflowId> => {
+    const brand = args.brand.trim();
+    const about = args.about.trim();
+    if (!brand || !about) throw new ConvexError("brand and about are required");
+    return await workflow.start(ctx, internal.sources[source], {
       brand,
       about,
       since: args.since,

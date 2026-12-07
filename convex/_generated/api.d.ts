@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as crons from "../crons.js";
 import type * as firecrawl from "../firecrawl.js";
 import type * as lib_aiGateway from "../lib/aiGateway.js";
 import type * as lib_firecrawl from "../lib/firecrawl.js";
@@ -21,6 +22,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  crons: typeof crons;
   firecrawl: typeof firecrawl;
   "lib/aiGateway": typeof lib_aiGateway;
   "lib/firecrawl": typeof lib_firecrawl;
