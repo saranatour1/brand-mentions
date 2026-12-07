@@ -204,6 +204,55 @@ export const setUrls = internalMutation({
   },
 });
 
+/**
+ * One page of rows in brand + canonical URL order (oldest first for each
+ * page), for backfill.ts.
+ */
+export const rowsByCanonicalUrl = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()) },
+  returns: v.object({
+    rows: v.array(
+      v.object({
+        id: v.id("mentions"),
+        key: v.optional(v.string()), // brand + canonical URL
+        status: vStatus,
+        confidence: v.number(),
+      }),
+    ),
+    cursor: v.string(),
+    isDone: v.boolean(),
+  }),
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db
+      .query("mentions")
+      .withIndex("by_brand_and_canonicalUrl")
+      .paginate({ cursor, numItems: 200 });
+    return {
+      rows: page.page.map((row) => ({
+        id: row._id,
+        key:
+          row.canonicalUrl === undefined
+            ? undefined
+            : JSON.stringify([row.brand, row.canonicalUrl]),
+        status: row.status,
+        confidence: row.confidence,
+      })),
+      cursor: page.continueCursor,
+      isDone: page.isDone,
+    };
+  },
+});
+
+/** Delete rows by ID, for backfill.ts. */
+export const remove = internalMutation({
+  args: { ids: v.array(v.id("mentions")) },
+  returns: v.null(),
+  handler: async (ctx, { ids }) => {
+    for (const id of ids) await ctx.db.delete(id);
+    return null;
+  },
+});
+
 /** npx convex run mentions:status '{"workflowId": "..."}' */
 export const status = internalQuery({
   args: { workflowId: vWorkflowId },

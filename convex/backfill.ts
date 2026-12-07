@@ -55,3 +55,73 @@ export const canonicalUrls = internalAction({
     return { updated, resolved, unresolved };
   },
 });
+
+type Row = {
+  id: Id<"mentions">;
+  key?: string;
+  status: "accepted" | "rejected";
+  confidence: number;
+};
+
+/**
+ * Delete rows that repeat a page already saved for the brand (same canonical
+ * URL), left from before scans deduplicated. Keeps one row per page: the
+ * oldest, or, if the rows disagree (accepted and rejected), the one Jev was
+ * most confident about. Run backfill:canonicalUrls first. Pass
+ * "dryRun": true to count without deleting.
+ *
+ *   npx convex run backfill:removeDuplicates '{"dryRun": true}'
+ *   npx convex run backfill:removeDuplicates
+ */
+export const removeDuplicates = internalAction({
+  args: { dryRun: v.optional(v.boolean()) },
+  returns: v.object({
+    pages: v.number(), // pages that had more than one row
+    deleted: v.number(), // rows deleted (or that would be, in a dry run)
+    disagreed: v.number(), // pages whose rows disagreed; kept the most confident
+  }),
+  handler: async (ctx, { dryRun }) => {
+    const toDelete: Id<"mentions">[] = [];
+    let pages = 0;
+    let disagreed = 0;
+
+    // Rows come sorted by brand and canonical URL, so each page's rows are
+    // next to each other, oldest first.
+    let group: Row[] = [];
+    const finish = () => {
+      if (group.length > 1) {
+        pages++;
+        let keep = group[0];
+        if (new Set(group.map((row) => row.status)).size > 1) {
+          disagreed++;
+          for (const row of group) if (row.confidence > keep.confidence) keep = row;
+        }
+        for (const row of group) if (row !== keep) toDelete.push(row.id);
+      }
+      group = [];
+    };
+
+    let cursor: string | null = null;
+    for (;;) {
+      const page: { rows: Row[]; cursor: string; isDone: boolean } =
+        await ctx.runQuery(internal.mentions.rowsByCanonicalUrl, { cursor });
+      for (const row of page.rows) {
+        if (group.length > 0 && row.key !== group[0].key) finish();
+        // Rows without a canonical URL can't be compared; leave them.
+        if (row.key !== undefined) group.push(row);
+      }
+      if (page.isDone) break;
+      cursor = page.cursor;
+    }
+    finish();
+
+    if (!dryRun) {
+      for (let i = 0; i < toDelete.length; i += 100) {
+        await ctx.runMutation(internal.mentions.remove, {
+          ids: toDelete.slice(i, i + 100),
+        });
+      }
+    }
+    return { pages, deleted: toDelete.length, disagreed };
+  },
+});

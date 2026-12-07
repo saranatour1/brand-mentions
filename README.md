@@ -31,6 +31,13 @@ When you change `canonicalUrl()`, run the backfill so saved rows match the new r
 npx convex run backfill:canonicalUrls
 ```
 
+Then remove rows that now share a canonical URL. It keeps one row per page: the oldest or, if the rows disagree (accepted and rejected), the one Jev was most confident about. Do a dry run first to see how many would go:
+
+```bash
+npx convex run backfill:removeDuplicates '{"dryRun": true}'
+npx convex run backfill:removeDuplicates
+```
+
 ## Setup
 
 Requires a paid Convex plan (for the AI Gateway) and a Firecrawl API key.
@@ -105,7 +112,7 @@ Firecrawl search has no pagination. If a source returns exactly `limit` results 
 - `convex/crons.ts`: the scheduled scans
 - `convex/firecrawl.ts`: the reusable `search` action, and the Google redirect resolver
 - `convex/lib/urls.ts`: `canonicalUrl()`, used to dedupe results
-- `convex/backfill.ts`: sets canonical URLs on saved rows
+- `convex/backfill.ts`: sets canonical URLs on saved rows and removes duplicate rows
 - `convex/lib/firecrawl.ts`: the Firecrawl client (`firecrawl` JS SDK), for Node actions
 - `convex/lib/aiGateway.ts`: the AI Gateway helper
 - `convex/schema.ts`: the `mentions` table
