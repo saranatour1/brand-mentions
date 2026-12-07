@@ -1,0 +1,17 @@
+{
+  "name": "brand-mentions",
+  "version": "1.0.0",
+  "description": "Brand mention monitoring with Convex Workflows and Firecrawl",
+  "scripts": {
+    "dev": "convex dev",
+    "deploy": "convex deploy"
+  },
+  "dependencies": {
+    "@convex-dev/workflow": "0.5.1",
+    "@convex-dev/workpool": "0.5.1",
+    "convex": "1.51.1",
+    "convex-helpers": "0.1.138",
+    "firecrawl": "4.58.0"
+  },
+  "private": true
+}
