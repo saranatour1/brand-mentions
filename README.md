@@ -62,6 +62,21 @@ npx convex run mentions:list '{"brand": "convex"}'
 npx convex run mentions:list '{"brand": "convex", "status": "rejected"}'
 ```
 
+## Scheduled scans
+
+`convex/crons.ts` runs two jobs, both searching the past day (`"since": "day"`):
+
+- **Every hour:** a full scan for `convex` on all sources.
+- **Every 6 hours:** X on its own, through `mentions:scanSource`.
+
+Each run skips URLs already saved and sends only new results to Jev. Firecrawl bills for every result it returns, so each run costs credits even when nothing is new. Change the brand, `about` or schedules there; to stop a job, remove it and push.
+
+To scan one source by hand:
+
+```bash
+npx convex run mentions:scanSource '{"source": "x", "brand": "convex", "about": "Convex, the backend and database platform at convex.dev"}'
+```
+
 ## Using Firecrawl and the AI Gateway elsewhere
 
 - **`internal.firecrawl.search`**: search action for any workflow or action. Takes `query`, `limit` (1-100 per source), `sources`, `tbs`, and `includeDomains` or `excludeDomains`. Returns `{ web, news }`.
@@ -72,8 +87,9 @@ Firecrawl search has no pagination. If a source returns exactly `limit` results 
 
 ## Files
 
-- `convex/mentions.ts`: the `scan` mutation, the parent workflow, `save`, and `status` / `list` queries
+- `convex/mentions.ts`: the `scan` and `scanSource` mutations, the parent workflow, `save`, and `status` / `list` queries
 - `convex/sources.ts`: one workflow per source (edit the configs at the top to change a source) and the Jev `classify` action
+- `convex/crons.ts`: the scheduled scans
 - `convex/firecrawl.ts`: the reusable `search` action
 - `convex/lib/firecrawl.ts`: the Firecrawl client (`firecrawl` JS SDK), for Node actions
 - `convex/lib/aiGateway.ts`: the AI Gateway helper
