@@ -66,7 +66,7 @@ npx convex run mentions:list '{"brand": "convex", "status": "rejected"}'
 
 `convex/crons.ts` runs two jobs, both searching the past day (`"since": "day"`):
 
-- **Every hour:** a full scan for `convex` on all sources.
+- **Every hour (paused):** a full scan for `convex` on all sources. Paused until web results are deduplicated by their canonical URL: they come back as Google redirect links that change on every search.
 - **Every 6 hours:** X on its own, through `mentions:scanSource`.
 
 Each run skips URLs already saved and sends only new results to Jev. Firecrawl bills for every result it returns, so each run costs credits even when nothing is new. Change the brand, `about` or schedules there; to stop a job, remove it and push.

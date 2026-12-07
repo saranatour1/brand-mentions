@@ -12,11 +12,14 @@ const ABOUT = "Convex, the backend and database platform at convex.dev";
 
 // Every hour: all sources. Convex picks the minute, to spread runs across
 // the hour.
-crons.hourly("scan convex mentions", {}, internal.mentions.scan, {
-  brand: BRAND,
-  about: ABOUT,
-  since: "day",
-});
+// Paused: web results come back as Google redirect links that change on
+// every search, so each run saved the same pages again. Turn it back on once
+// URLs are deduplicated by their canonical form.
+// crons.hourly("scan convex mentions", {}, internal.mentions.scan, {
+//   brand: BRAND,
+//   about: ABOUT,
+//   since: "day",
+// });
 
 // Every 6 hours: X on its own.
 crons.interval("scan convex on x", { hours: 6 }, internal.mentions.scanSource, {
