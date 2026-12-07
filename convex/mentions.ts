@@ -5,7 +5,12 @@ import {
 } from "@convex-dev/workflow";
 import { ConvexError, type Infer, v } from "convex/values";
 import { components, internal } from "./_generated/api";
-import { internalMutation, internalQuery } from "./_generated/server";
+import {
+  internalMutation,
+  internalQuery,
+  type QueryCtx,
+} from "./_generated/server";
+import { canonicalUrl } from "./lib/urls";
 import { vMention, vSourceName, vStatus } from "./schema";
 
 export const workflow = new WorkflowManager(components.workflow);
@@ -118,17 +123,25 @@ export const scanWorkflow = workflow
     return { youtube, x, reddit, hackerNews, web };
   });
 
+// Rows saved for this brand and page. first(), not unique(): rows saved
+// before canonical URLs existed can share one.
+async function findSaved(ctx: QueryCtx, brand: string, key: string) {
+  return await ctx.db
+    .query("mentions")
+    .withIndex("by_brand_and_canonicalUrl", (q) =>
+      q.eq("brand", brand).eq("canonicalUrl", key),
+    )
+    .first();
+}
+
+/** The canonical URLs (see lib/urls.ts) not yet saved for the brand. */
 export const unseenUrls = internalQuery({
-  args: { brand: v.string(), urls: v.array(v.string()) },
+  args: { brand: v.string(), canonicalUrls: v.array(v.string()) },
   returns: v.array(v.string()),
-  handler: async (ctx, { brand, urls }) => {
+  handler: async (ctx, { brand, canonicalUrls }) => {
     const unseen: string[] = [];
-    for (const url of urls) {
-      const existing = await ctx.db
-        .query("mentions")
-        .withIndex("by_brand_and_url", (q) => q.eq("brand", brand).eq("url", url))
-        .unique();
-      if (!existing) unseen.push(url);
+    for (const key of canonicalUrls) {
+      if (!(await findSaved(ctx, brand, key))) unseen.push(key);
     }
     return unseen;
   },
@@ -140,18 +153,103 @@ export const save = internalMutation({
   handler: async (ctx, { brand, mentions }) => {
     let saved = 0;
     for (const mention of mentions) {
-      // Re-check: another source may have saved the same URL meanwhile.
-      const existing = await ctx.db
-        .query("mentions")
-        .withIndex("by_brand_and_url", (q) =>
-          q.eq("brand", brand).eq("url", mention.url),
-        )
-        .unique();
-      if (existing) continue;
-      await ctx.db.insert("mentions", { brand, ...mention });
+      const key = mention.canonicalUrl ?? canonicalUrl(mention.url);
+      // Re-check: another source may have saved the same page meanwhile.
+      if (await findSaved(ctx, brand, key)) continue;
+      await ctx.db.insert("mentions", { brand, ...mention, canonicalUrl: key });
       saved++;
     }
     return saved;
+  },
+});
+
+/**
+ * One page of rows whose canonical URL is missing (saved before it existed)
+ * or out of date (lib/urls.ts changed since), for backfill.ts.
+ */
+export const rowsToCanonicalize = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()) },
+  returns: v.object({
+    rows: v.array(v.object({ id: v.id("mentions"), url: v.string() })),
+    cursor: v.string(),
+    isDone: v.boolean(),
+  }),
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db
+      .query("mentions")
+      .paginate({ cursor, numItems: 100 });
+    return {
+      rows: page.page
+        .filter((row) => row.canonicalUrl !== canonicalUrl(row.url))
+        .map((row) => ({ id: row._id, url: row.url })),
+      cursor: page.continueCursor,
+      isDone: page.isDone,
+    };
+  },
+});
+
+/** Set the URL and canonical URL of rows, for backfill.ts. */
+export const setUrls = internalMutation({
+  args: {
+    rows: v.array(
+      v.object({ id: v.id("mentions"), url: v.string(), canonicalUrl: v.string() }),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, { rows }) => {
+    for (const { id, url, canonicalUrl } of rows) {
+      await ctx.db.patch(id, { url, canonicalUrl });
+    }
+    return null;
+  },
+});
+
+/**
+ * One page of rows in brand + canonical URL order (oldest first for each
+ * page), for backfill.ts.
+ */
+export const rowsByCanonicalUrl = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()) },
+  returns: v.object({
+    rows: v.array(
+      v.object({
+        id: v.id("mentions"),
+        key: v.optional(v.string()), // brand + canonical URL
+        status: vStatus,
+        confidence: v.number(),
+      }),
+    ),
+    cursor: v.string(),
+    isDone: v.boolean(),
+  }),
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db
+      .query("mentions")
+      .withIndex("by_brand_and_canonicalUrl")
+      .paginate({ cursor, numItems: 200 });
+    return {
+      rows: page.page.map((row) => ({
+        id: row._id,
+        key:
+          row.canonicalUrl === undefined
+            ? undefined
+            : JSON.stringify([row.brand, row.canonicalUrl]),
+        status: row.status,
+        confidence: row.confidence,
+      })),
+      cursor: page.continueCursor,
+      isDone: page.isDone,
+    };
+  },
+});
+
+/** Delete rows by ID, for backfill.ts. */
+export const remove = internalMutation({
+  args: { ids: v.array(v.id("mentions")) },
+  returns: v.null(),
+  handler: async (ctx, { ids }) => {
+    for (const id of ids) await ctx.db.delete(id);
+    return null;
   },
 });
 

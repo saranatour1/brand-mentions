@@ -15,7 +15,11 @@ export const vSourceName = v.union(
 export const vStatus = v.union(v.literal("accepted"), v.literal("rejected"));
 
 export const vMention = v.object({
+  // The page's address, with Google redirect links resolved.
   url: v.string(),
+  // The same for every link to one page (see lib/urls.ts); used to dedupe.
+  // Optional only for rows saved before it existed; save() always sets it.
+  canonicalUrl: v.optional(v.string()),
   title: v.string(),
   snippet: v.string(),
   source: vSourceName,
@@ -30,6 +34,6 @@ export default defineSchema({
   mentions: defineTable({ brand: v.string(), ...vMention.fields })
     // Newest first per brand and status (ties broken by _creationTime).
     .index("by_brand_and_status", ["brand", "status"])
-    // Dedupe: one row per brand + URL, whatever its status.
-    .index("by_brand_and_url", ["brand", "url"]),
+    // Dedupe: one row per brand + canonical URL, whatever its status.
+    .index("by_brand_and_canonicalUrl", ["brand", "canonicalUrl"]),
 });
